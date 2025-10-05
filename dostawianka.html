@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="pl">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Szachowa Zabawa – Budowanie Armii</title>
+    <style>
+      body {
+        font-family: Arial;
+        user-select: none;
+      }
+      #board {
+        border-collapse: collapse;
+        margin: 20px 0;
+      }
+      #board td {
+        width: 50px;
+        height: 50px;
+        text-align: center;
+        vertical-align: middle;
+        font-size: 30px;
+        cursor: pointer;
+      }
+      .white {
+        background: #f0d9b5;
+      }
+      .black {
+        background: #b58863;
+      }
+      .highlight {
+        outline: 2px solid green;
+      }
+      #controls {
+        margin-top: 16px;
+      }
+      #controls select,
+      #controls button {
+        font-size: 16px;
+      }
+      .piece-option {
+        margin-right: 10px;
+      }
+    </style>
+  </head>
+  <body>
+    <h2>Szachowa Zabawa — Budowanie Armii</h2>
+    <div>
+      <b>Opis:</b> Każdy gracz w swoim ruchu może dostawić dowolną własną figurę
+      (bez hetmana, zgodnie z limitem) lub wykonać ruch. W pierwszym ruchu tylko
+      przesunięcie własnego króla. Celem jest mat.<br />
+      <b>Legenda figur:</b> ♔ król, ♖ wieża, ♘ skoczek, ♗ goniec, ♙ pionek<br />
+      <span id="turnInfo"></span>
+    </div>
+    <table id="board"></table>
+    <div id="controls"></div>
+    <div
+      id="message"
+      style="margin-top: 20px; color: red; font-weight: bold"
+    ></div>
+    <script>
+      // Unicode symbole szachowe
+      const PIECES = {
+        wK: "♔",
+        wR: "♖",
+        wN: "♘",
+        wB: "♗",
+        wP: "♙",
+        bK: "♚",
+        bR: "♜",
+        bN: "♞",
+        bB: "♝",
+        bP: "♟",
+      };
+      // Figurki dostępne do dostawiania
+      const PIECE_SETUP = {
+        w: { K: 1, R: 2, N: 2, B: 2, P: 8 },
+        b: { K: 1, R: 2, N: 2, B: 2, P: 8 },
+      };
+      // Inicjalizacja planszy
+      let board = Array.from({ length: 8 }, () => Array(8).fill(null));
+      let available = JSON.parse(JSON.stringify(PIECE_SETUP));
+      let turn = "w"; // w - białe, b - czarne
+      let firstMoveDone = { w: false, b: false };
+      // Ustaw króli na narożnikach
+      board[7][4] = "wK"; // e1
+      board[0][4] = "bK"; // e8
+      available.w.K--;
+      available.b.K--;
+      // Dla zaznaczania ruchów
+      let selected = null;
+      update();
+
+      function update() {
+        drawBoard();
+        drawControls();
+        showTurnInfo();
+        document.getElementById("message").textContent = "";
+      }
+
+      function drawBoard() {
+        let t = "<tbody>";
+        for (let r = 0; r < 8; r++) {
+          t += "<tr>";
+          for (let c = 0; c < 8; c++) {
+            let color = (r + c) % 2 ? "white" : "black";
+            let highlight =
+              selected && selected.r === r && selected.c === c
+                ? "highlight"
+                : "";
+            t += `<td class="${color} ${highlight}" onclick="onCell(${r},${c})">${
+              board[r][c] ? PIECES[board[r][c]] : ""
+            }</td>`;
+          }
+          t += "</tr>";
+        }
+        t += "</tbody>";
+        document.getElementById("board").innerHTML = t;
+      }
+
+      function drawControls() {
+        let controls = "";
+        if (!firstMoveDone[turn]) {
+          controls += "<span>Pierwszy ruch – ruch królem!</span>";
+        } else {
+          controls += "<b>Dodaj figurę:</b> ";
+          ["R", "N", "B", "P"].forEach((type) => {
+            let left = available[turn][type];
+            let disabled = left <= 0 ? "disabled" : "";
+            controls += `<span class='piece-option'><button onclick="startPlacing('${type}')" ${disabled}>${
+              PIECES[turn + type]
+            }</button> x ${left}</span>`;
+          });
+          controls += `<button onclick="cancelPlacing()">Anuluj dostawianie</button>`;
+        }
+        controls +=
+          '<br><button onclick="cancelSelect()">Anuluj zaznaczenie</button>';
+        document.getElementById("controls").innerHTML = controls;
+      }
+
+      function showTurnInfo() {
+        document.getElementById("turnInfo").textContent =
+          "Tura: " + (turn === "w" ? "Białe" : "Czarne");
+      }
+
+      window.startPlacing = function (type) {
+        selected = { placing: true, piece: turn + type };
+        drawBoard();
+      };
+
+      window.cancelPlacing = function () {
+        selected = null;
+        drawBoard();
+      };
+
+      window.cancelSelect = function () {
+        selected = null;
+        drawBoard();
+      };
+
+      window.onCell = function (r, c) {
+        document.getElementById("message").textContent = "";
+        if (selected && selected.placing) {
+          // Dostawianie figury
+          if (board[r][c]) {
+            showMsg("Pole zajęte!");
+            return;
+          }
+          let type = selected.piece[1];
+          if (!firstMoveDone[turn]) {
+            showMsg("Najpierw przesun królem!");
+            return;
+          }
+          if (available[turn][type] <= 0) {
+            showMsg("Brak dostępnych figur!");
+            return;
+          }
+          board[r][c] = selected.piece;
+          available[turn][type]--;
+          selected = null;
+          if (isCheckmate(opponent(turn))) {
+            endGame();
+            return;
+          }
+          swapTurn();
+          update();
+        }
+        // Zaznaczenie własnej figury, ruchy
+        else if (board[r][c] && board[r][c][0] === turn) {
+          selected = { r, c };
+          drawBoard();
+        }
+        // Przesuwanie figury
+        else if (selected && !selected.placing) {
+          let { r: sr, c: sc } = selected;
+          let piece = board[sr][sc];
+          if (!canMove(sr, sc, r, c)) {
+            showMsg("Nieprawidłowy ruch!");
+            return;
+          }
+          board[sr][sc] = null;
+          board[r][c] = piece;
+          selected = null;
+          // Jeśli pierwszy ruch, to tylko król
+          if (!firstMoveDone[turn]) {
+            if (piece !== turn + "K") {
+              showMsg("Pierwszy ruch tylko królem!");
+              board[sr][sc] = piece;
+              board[r][c] = null;
+              return;
+            }
+            firstMoveDone[turn] = true;
+          }
+          if (isCheckmate(opponent(turn))) {
+            endGame();
+            return;
+          }
+          swapTurn();
+          update();
+        }
+      };
+
+      function swapTurn() {
+        turn = turn === "w" ? "b" : "w";
+      }
+
+      function showMsg(msg) {
+        document.getElementById("message").textContent = msg;
+      }
+
+      function opponent(t) {
+        return t === "w" ? "b" : "w";
+      }
+
+      // Sprawdzenie mata (przybliżone — uproszczone demo)
+      function isCheckmate(side) {
+        // Szukamy króla
+        let kingPos = findKing(side);
+        if (!kingPos) return false;
+        let { r, c } = kingPos;
+        if (!isAttacked(r, c, opponent(side))) return false;
+        // Sprawdź czy król ma jakikolwiek legalny ruch nieatakiem
+        let moves = kingMoves(r, c);
+        for (let [nr, nc] of moves) {
+          if (!board[nr][nc] || board[nr][nc][0] !== side)
+            if (!isAttacked(nr, nc, opponent(side))) return false;
+        }
+        return true;
+      }
+
+      function findKing(side) {
+        for (let r = 0; r < 8; r++)
+          for (let c = 0; c < 8; c++)
+            if (board[r][c] === side + "K") return { r, c };
+        return null;
+      }
+
+      function isAttacked(r, c, bySide) {
+        // Sprawdź czy pole [r,c] atakuje cokolwiek ze strony 'bySide'
+        for (let i = 0; i < 8; i++)
+          for (let j = 0; j < 8; j++) {
+            let piece = board[i][j];
+            if (piece && piece[0] === bySide && canMove(i, j, r, c, true))
+              return true;
+          }
+        return false;
+      }
+
+      // Sprawdzenie możliwych ruchów danego typu
+      function canMove(sr, sc, dr, dc, ignoreCheck) {
+        let piece = board[sr][sc];
+        if (!piece) return false;
+        let color = piece[0],
+          type = piece[1],
+          diffR = dr - sr,
+          diffC = dc - sc;
+        // Nie można bić swoich
+        if (board[dr][dc] && board[dr][dc][0] === color) return false;
+        // Ruchy:
+        if (type === "K") {
+          if (Math.abs(diffR) <= 1 && Math.abs(diffC) <= 1) return true;
+        }
+        if (type === "R") {
+          if (sr === dr && sc !== dc) {
+            let step = diffC > 0 ? 1 : -1;
+            for (let c = sc + step; c !== dc; c += step)
+              if (board[sr][c]) return false;
+            return true;
+          }
+          if (sc === dc && sr !== dr) {
+            let step = diffR > 0 ? 1 : -1;
+            for (let r = sr + step; r !== dr; r += step)
+              if (board[r][sc]) return false;
+            return true;
+          }
+        }
+        if (type === "B") {
+          if (Math.abs(diffR) === Math.abs(diffC)) {
+            let drs = diffR > 0 ? 1 : -1,
+              dcs = diffC > 0 ? 1 : -1;
+            let i = sr + drs,
+              j = sc + dcs;
+            while (i !== dr && j !== dc) {
+              if (board[i][j]) return false;
+              i += drs;
+              j += dcs;
+            }
+            return true;
+          }
+        }
+        if (type === "N") {
+          if (
+            (Math.abs(diffR) === 2 && Math.abs(diffC) === 1) ||
+            (Math.abs(diffR) === 1 && Math.abs(diffC) === 2)
+          )
+            return true;
+        }
+        if (type === "P") {
+          // Ruch do przodu o 1 (bez podwójnego kroku dla uproszczenia)
+          if (color === "w") {
+            if (diffR === -1 && diffC === 0 && !board[dr][dc]) return true;
+            // bicie
+            if (
+              diffR === -1 &&
+              Math.abs(diffC) === 1 &&
+              board[dr][dc] &&
+              board[dr][dc][0] !== "w"
+            )
+              return true;
+          }
+          if (color === "b") {
+            if (diffR === 1 && diffC === 0 && !board[dr][dc]) return true;
+            if (
+              diffR === 1 &&
+              Math.abs(diffC) === 1 &&
+              board[dr][dc] &&
+              board[dr][dc][0] !== "b"
+            )
+              return true;
+          }
+        }
+        return false;
+      }
+
+      // Legalne ruchy króla (do sprawdzenia mata)
+      function kingMoves(r, c) {
+        let moves = [];
+        for (let dr = -1; dr <= 1; dr++)
+          for (let dc = -1; dc <= 1; dc++)
+            if (dr || dc) {
+              let nr = r + dr,
+                nc = c + dc;
+              if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) moves.push([nr, nc]);
+            }
+        return moves;
+      }
+
+      function endGame() {
+        document.getElementById("message").textContent =
+          "Mat! Wygrywa: " + (turn === "w" ? "Białe" : "Czarne");
+        setTimeout(() => location.reload(), 4000);
+      }
+    </script>
+  </body>
+</html>
